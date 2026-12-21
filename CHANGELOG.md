@@ -3,6 +3,12 @@
 Semua perubahan penting pada Online Logbook dicatat di sini.
 Format mengikuti pola `[Versi] - Tanggal`; setiap entri mencatat tambahan (Added), perbaikan (Fixed), dan catatan migrasi (Migration).
 
+## [0.14.0] - 2026-12-21
+
+### Changed
+- **Sistem desain UI diperbarui** — token semantik serta skala spacing, radius, shadow, dan motion baru; palet 10 tema diselaraskan dan tampilan komponen disegarkan di seluruh aplikasi.
+- **Ikon menggantikan emoji/karakter teks** — centang tema, tombol tutup toast, dan label mode data kini memakai ikon SVG.
+
 ## [0.13.0] - 2026-12-21
 
 ### Added

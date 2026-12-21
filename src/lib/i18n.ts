@@ -385,8 +385,8 @@ const dict: Record<string, { id: string; en: string }> = {
 
   // mode data (local / supabase)
   "settings.modeTitle": { id: "Mode Data", en: "Data Mode" },
-  "settings.modeSupabase": { id: "☁️ Supabase (Sinkronisasi Cloud)", en: "☁️ Supabase (Cloud Sync)" },
-  "settings.modeLocal": { id: "💾 Lokal Saja (Offline)", en: "💾 Local Only (Offline)" },
+  "settings.modeSupabase": { id: "Supabase (Sinkronisasi Cloud)", en: "Supabase (Cloud Sync)" },
+  "settings.modeLocal": { id: "Lokal Saja (Offline)", en: "Local Only (Offline)" },
   "settings.modeHint": {
     id: "Supabase: sinkronisasi lintas perangkat, butuh internet. Lokal: hanya di perangkat ini, tidak butuh internet.",
     en: "Supabase: cross-device sync, needs internet. Local: only on this device, no internet needed."

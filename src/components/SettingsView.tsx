@@ -3,7 +3,7 @@ import { formatDateTime, formatMonthYear, todayIso } from "../lib/dates";
 import { THEMES } from "../lib/themes";
 import { LANGS, t, type Lang } from "../lib/i18n";
 import { DEFAULT_HOUR_LABEL } from "../lib/settings";
-import { IconRefresh, IconLogout, IconPencil, IconTrash } from "./icons";
+import { IconCheck, IconRefresh, IconLogout, IconPencil, IconTrash } from "./icons";
 import type { ActivityTemplate, Category, DailyNote, LogbookEntry, ReportProfile } from "../lib/types";
 import type { DownloadProgress, UpdateInfo } from "../lib/update";
 import { buildPdf, savePdf } from "../lib/exportPdf";
@@ -394,7 +394,7 @@ export default function SettingsView({
                 <span className="theme-name">
                   {th.id === theme && (
                     <span className="theme-check" aria-hidden>
-                      ✓
+                      <IconCheck size={12} />
                     </span>
                   )}
                   {th.name}
