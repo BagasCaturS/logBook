@@ -3,6 +3,42 @@
 Semua perubahan penting pada Online Logbook dicatat di sini.
 Format mengikuti pola `[Versi] - Tanggal`; setiap entri mencatat tambahan (Added), perbaikan (Fixed), dan catatan migrasi (Migration).
 
+## [Unreleased]
+
+### Added
+- **Rekap kegiatan** — halaman baru dengan navigasi bulan (sebelumnya/berikutnya/bulan ini) dan mode Semua waktu: jam per minggu, jam per kategori (termasuk bucket Tanpa kategori), hari tercatat vs hari kerja, serta daftar hari kerja tanpa entri.
+- **Laporan PDF lengkap** — sampul (profil, periode, tanggal ekspor), ringkasan (total jam, per minggu, per kategori, hari terlewat), tabel kegiatan, lampiran foto opsional, dan blok tanda tangan mahasiswa/pembimbing. Rentang bisa semua entri, per bulan, atau per minggu magang.
+- **Profil laporan** — nama, NIM, jurusan, institusi, pembimbing, dan kota tanda tangan di Settings → Laporan; tersimpan lokal per perangkat dan dipakai pada sampul PDF.
+- **Template aktivitas** — simpan kegiatan + kategori sebagai template, pakai lewat chip di form, dan kelola (edit/hapus) di Settings. Tersimpan lokal per akun.
+- **Draft otomatis** — entri baru menyimpan draft (teks, tanggal, minggu, jam, kategori) setelah jeda singkat; banner Pulihkan/Buang muncul saat form dibuka kembali. Foto tidak ikut disimpan.
+- **Sampah (trash)** — entri, kategori, dan catatan yang dihapus disimpan 30 hari dengan tab terpisah, hitungan sisa hari, pratinjau/thumbnail, Pulihkan, Hapus permanen, dan Kosongkan sampah.
+
+### Changed
+- **Hapus entri tidak lagi langsung menghapus foto** — entri menjadi tombstone dan fotonya ditahan sampai purge 30 hari atau hapus permanen. Toast undo 10 detik tetap ada.
+- **Retensi sampah seragam 30 hari** di mode lokal maupun Supabase, dihitung dari `updated_at`. Mode lokal tidak lagi memakai purge 1 menit.
+- **Hapus kategori tidak langsung melepas tautan entri** — ID kategori tetap di entri selama kategori ada di sampah, sehingga restore mengembalikan chip-nya. Tautan dilepas saat hapus permanen/purge.
+- **Pembersihan foto yatim** ikut melindungi foto milik entri di sampah, bukan hanya jendela undo 15 detik.
+- Ekspor PDF di Settings kini memakai rentang per bulan dan opsi "Sertakan foto" (default mati); PDF dibuat asinkron dengan indikator proses.
+
+### Migration
+- Tidak ada perubahan skema Supabase. Profil laporan, template, dan draft memakai localStorage; sampah memakai kolom `deleted`/`updated_at` yang sudah ada.
+- Kategori yang dihapus sebelum versi ini sudah terlepas dari entri dan tidak bisa dipulihkan otomatis.
+
+## [0.12.0] - 2026-10-28
+
+### Added
+- **Pilihan penyimpanan foto** — saat menambah foto pilih **Lokal** (hanya perangkat ini), **Cloud**, atau **Keduanya** (cloud + cache lokal untuk offline). Pilihan terakhir dipakai sebagai default berikutnya.
+- **Ubah penyimpanan foto lama** — di form edit, tiap foto punya pilihan Lokal/Cloud/Keduanya; perubahan diterapkan saat Simpan dan salinan yang tidak dipakai dibersihkan.
+- **Fallback offline "Keduanya"** — bila unggahan gagal, foto tetap tersimpan lokal dan diunggah otomatis pada sync berikutnya.
+
+### Changed
+- Foto "Keduanya" dipasangkan lewat UUID yang sama, sehingga daftar/kalender hanya menampilkan satu thumbnail per foto.
+- Pindah ke mode lokal menambahkan cache lokal tanpa menghapus path cloud; pindah kembali tidak perlu unggah ulang.
+- Foto "Lokal" tidak pernah disinkronkan; foto mode lokal lama tetap diunggah otomatis saat pindah ke Supabase.
+
+### Migration
+- Tidak ada perubahan skema Supabase. Format path baru kompatibel dengan versi lama dan backup JSON.
+
 ## [0.11.0] - 2026-10-28
 
 ### Fixed

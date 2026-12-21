@@ -2,6 +2,8 @@ import Database from "@tauri-apps/plugin-sql";
 import type { Category, DailyNote, EntryInput, LogbookEntry } from "./types";
 import { nowIso } from "./dates";
 import { noteIdFor } from "./notes";
+import { mergeLocalPhotos } from "./photoPaths";
+import { selectPhotosToDelete } from "./trash";
 
 interface Row {
   id: string;
@@ -340,6 +342,150 @@ export async function restoreEntry(id: string, userId: string): Promise<void> {
   );
 }
 
+// ---------- Trash (tombstones) ----------
+
+export async function listDeletedEntries(userId: string): Promise<LogbookEntry[]> {
+  const d = await ensureDb();
+  const rows = await d.select<Row[]>(
+    `SELECT * FROM logbook_entries WHERE user_id = $1 AND deleted = 1
+     ORDER BY updated_at DESC`,
+    [userId]
+  );
+  return rows.map(mapRow);
+}
+
+export async function listDeletedCategories(userId: string): Promise<Category[]> {
+  const d = await ensureDb();
+  const rows = await d.select<CategoryRow[]>(
+    `SELECT * FROM categories WHERE user_id = $1 AND deleted = 1
+     ORDER BY updated_at DESC`,
+    [userId]
+  );
+  return rows.map(mapCategory);
+}
+
+export async function listDeletedNotes(userId: string): Promise<DailyNote[]> {
+  const d = await ensureDb();
+  const rows = await d.select<NoteRow[]>(
+    `SELECT * FROM daily_notes WHERE user_id = $1 AND deleted = 1
+     ORDER BY updated_at DESC`,
+    [userId]
+  );
+  return rows.map(mapNote);
+}
+
+export async function restoreCategory(id: string, userId: string): Promise<void> {
+  const d = await ensureDb();
+  await d.execute(
+    `UPDATE categories SET deleted = 0, dirty = 1, updated_at = $1 WHERE id = $2 AND user_id = $3`,
+    [nowIso(), id, userId]
+  );
+}
+
+export async function restoreDailyNote(id: string, userId: string): Promise<void> {
+  const d = await ensureDb();
+  await d.execute(
+    `UPDATE daily_notes SET deleted = 0, dirty = 1, updated_at = $1 WHERE id = $2 AND user_id = $3`,
+    [nowIso(), id, userId]
+  );
+}
+
+async function detachCategoryFromEntries(
+  d: Database,
+  userId: string,
+  categoryId: string,
+  now: string
+): Promise<void> {
+  const rows = await d.select<Row[]>("SELECT * FROM logbook_entries WHERE user_id = $1", [userId]);
+  for (const r of rows) {
+    const ids = parseIds(r.category_ids);
+    if (!ids.includes(categoryId)) continue;
+    const next = ids.filter((x) => x !== categoryId);
+    await d.execute(
+      "UPDATE logbook_entries SET category_ids = $1, dirty = 1, updated_at = $2 WHERE id = $3 AND user_id = $4",
+      [JSON.stringify(next), now, r.id, userId]
+    );
+  }
+}
+
+async function remainingPhotoReferences(d: Database, userId: string): Promise<LogbookEntry[]> {
+  const rows = await d.select<Row[]>("SELECT * FROM logbook_entries WHERE user_id = $1", [userId]);
+  return rows.map(mapRow);
+}
+
+/** Hapus permanen satu entri; mengembalikan path foto yang tidak lagi dipakai. */
+export async function permanentlyDeleteEntry(id: string, userId: string): Promise<string[]> {
+  const d = await ensureDb();
+  const row = await getEntry(id, userId);
+  await d.execute("DELETE FROM logbook_entries WHERE id = $1 AND user_id = $2", [id, userId]);
+  if (!row) return [];
+  return selectPhotosToDelete([row], await remainingPhotoReferences(d, userId));
+}
+
+/** Hapus permanen kategori: lepas dulu dari semua entri (hidup & sampah). */
+export async function permanentlyDeleteCategory(id: string, userId: string): Promise<void> {
+  const d = await ensureDb();
+  await detachCategoryFromEntries(d, userId, id, nowIso());
+  await d.execute("DELETE FROM categories WHERE id = $1 AND user_id = $2", [id, userId]);
+}
+
+export async function permanentlyDeleteNote(id: string, userId: string): Promise<void> {
+  const d = await ensureDb();
+  await d.execute("DELETE FROM daily_notes WHERE id = $1 AND user_id = $2", [id, userId]);
+}
+
+/** Kosongkan sampah; mengembalikan path foto yang tidak lagi dipakai. */
+export async function emptyTrash(userId: string): Promise<string[]> {
+  const d = await ensureDb();
+  const purged = await listDeletedEntries(userId);
+  const cats = await listDeletedCategories(userId);
+  const now = nowIso();
+  for (const cat of cats) await detachCategoryFromEntries(d, userId, cat.id, now);
+  await d.execute("DELETE FROM logbook_entries WHERE user_id = $1 AND deleted = 1", [userId]);
+  await d.execute("DELETE FROM categories WHERE user_id = $1 AND deleted = 1", [userId]);
+  await d.execute("DELETE FROM daily_notes WHERE user_id = $1 AND deleted = 1", [userId]);
+  return selectPhotosToDelete(purged, await remainingPhotoReferences(d, userId));
+}
+
+/**
+ * Buang tombstone yang lebih tua dari cutoff (retensi 30 hari) dan lepas
+ * kategori yang ikut dibuang dari entri yang masih ada. Mengembalikan path
+ * foto yang sudah tidak dipakai. includeDirty=true khusus mode lokal (tidak
+ * ada push, jadi tidak mungkin ada perubahan remote yang belum terkirim).
+ */
+export async function purgeTrash(
+  userId: string,
+  cutoffIso: string,
+  includeDirty = false
+): Promise<string[]> {
+  const d = await ensureDb();
+  const dirtyGuard = includeDirty ? "" : " AND dirty = 0";
+  const purged = await d.select<Row[]>(
+    `SELECT * FROM logbook_entries WHERE user_id = $1 AND deleted = 1${dirtyGuard} AND updated_at < $2`,
+    [userId, cutoffIso]
+  );
+  const purgedEntries = purged.map(mapRow);
+  const cats = await d.select<CategoryRow[]>(
+    `SELECT * FROM categories WHERE user_id = $1 AND deleted = 1${dirtyGuard} AND updated_at < $2`,
+    [userId, cutoffIso]
+  );
+  const now = nowIso();
+  for (const cat of cats) await detachCategoryFromEntries(d, userId, cat.id, now);
+  await d.execute(
+    `DELETE FROM logbook_entries WHERE user_id = $1 AND deleted = 1${dirtyGuard} AND updated_at < $2`,
+    [userId, cutoffIso]
+  );
+  await d.execute(
+    `DELETE FROM categories WHERE user_id = $1 AND deleted = 1${dirtyGuard} AND updated_at < $2`,
+    [userId, cutoffIso]
+  );
+  await d.execute(
+    `DELETE FROM daily_notes WHERE user_id = $1 AND deleted = 1${dirtyGuard} AND updated_at < $2`,
+    [userId, cutoffIso]
+  );
+  return selectPhotosToDelete(purgedEntries, await remainingPhotoReferences(d, userId));
+}
+
 export async function getDirtyEntries(userId: string): Promise<LogbookEntry[]> {
   const d = await ensureDb();
   const rows = await d.select<Row[]>(
@@ -356,16 +502,13 @@ export async function markClean(id: string): Promise<void> {
 
 export async function upsertLocal(entry: LogbookEntry): Promise<void> {
   const d = await ensureDb();
-  if (entry.deleted) {
-    await d.execute(
-      "DELETE FROM logbook_entries WHERE id = $1 AND user_id = $2",
-      [entry.id, entry.user_id]
-    );
-    return;
-  }
+  const existing = await getEntry(entry.id, entry.user_id);
+  const photoPaths = existing
+    ? mergeLocalPhotos(entry.photo_paths ?? [], existing.photo_paths ?? [])
+    : entry.photo_paths ?? [];
   await d.execute(
     `INSERT INTO logbook_entries (id, user_id, kegiatan, tanggal, minggu, hari_ke, jam, category_ids, photo_paths, created_at, updated_at, deleted, dirty)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 0, 0)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 0)
      ON CONFLICT (id) DO UPDATE SET
        kegiatan = excluded.kegiatan,
        tanggal = excluded.tanggal,
@@ -376,7 +519,7 @@ export async function upsertLocal(entry: LogbookEntry): Promise<void> {
        photo_paths = excluded.photo_paths,
        created_at = excluded.created_at,
        updated_at = excluded.updated_at,
-       deleted = 0,
+       deleted = excluded.deleted,
        dirty = 0`,
     [
       entry.id,
@@ -387,9 +530,10 @@ export async function upsertLocal(entry: LogbookEntry): Promise<void> {
       entry.hari_ke,
       entry.jam,
       JSON.stringify(entry.category_ids ?? []),
-      JSON.stringify(entry.photo_paths ?? []),
+      JSON.stringify(photoPaths),
       entry.created_at,
       entry.updated_at,
+      entry.deleted ? 1 : 0,
     ]
   );
 }
@@ -437,26 +581,13 @@ export async function addCategory(userId: string, name: string, color: string): 
 
 export async function deleteCategory(id: string, userId: string): Promise<void> {
   const d = await ensureDb();
-  const now = nowIso();
+  // Tombstone saja: tautan category_ids pada entri dibiarkan selama kategori
+  // ada di sampah, supaya restore mengembalikan chip-nya. Tautan dilepas saat
+  // hapus permanen/purge.
   await d.execute(
     "UPDATE categories SET deleted = 1, dirty = 1, updated_at = $1 WHERE id = $2 AND user_id = $3",
-    [now, id, userId]
+    [nowIso(), id, userId]
   );
-  // detach from all local entries (they become dirty and sync the change)
-  const rows = await d.select<Row[]>(
-    "SELECT * FROM logbook_entries WHERE user_id = $1 AND deleted = 0",
-    [userId]
-  );
-  for (const r of rows) {
-    const ids = parseIds(r.category_ids);
-    if (ids.includes(id)) {
-      const next = ids.filter((x) => x !== id);
-      await d.execute(
-        "UPDATE logbook_entries SET category_ids = $1, dirty = 1, updated_at = $2 WHERE id = $3 AND user_id = $4",
-        [JSON.stringify(next), now, r.id, userId]
-      );
-    }
-  }
 }
 
 export async function getDirtyCategories(userId: string): Promise<Category[]> {
@@ -475,21 +606,17 @@ export async function markCategoryClean(id: string): Promise<void> {
 
 export async function upsertCategoryLocal(cat: Category): Promise<void> {
   const d = await ensureDb();
-  if (cat.deleted) {
-    await d.execute("DELETE FROM categories WHERE id = $1 AND user_id = $2", [cat.id, cat.user_id]);
-    return;
-  }
   await d.execute(
     `INSERT INTO categories (id, user_id, name, color, created_at, updated_at, deleted, dirty)
-     VALUES ($1, $2, $3, $4, $5, $6, 0, 0)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, 0)
      ON CONFLICT (id) DO UPDATE SET
        name = excluded.name,
        color = excluded.color,
        created_at = excluded.created_at,
        updated_at = excluded.updated_at,
-       deleted = 0,
+       deleted = excluded.deleted,
        dirty = 0`,
-    [cat.id, cat.user_id, cat.name, cat.color, cat.created_at, cat.updated_at]
+    [cat.id, cat.user_id, cat.name, cat.color, cat.created_at, cat.updated_at, cat.deleted ? 1 : 0]
   );
 }
 
@@ -591,23 +718,16 @@ export async function markNoteClean(id: string): Promise<void> {
 
 export async function upsertNoteLocal(note: DailyNote): Promise<void> {
   const d = await ensureDb();
-  if (note.deleted) {
-    await d.execute("DELETE FROM daily_notes WHERE id = $1 AND user_id = $2", [
-      note.id,
-      note.user_id,
-    ]);
-    return;
-  }
   await d.execute(
     `INSERT INTO daily_notes (id, user_id, tanggal, isi, created_at, updated_at, deleted, dirty)
-     VALUES ($1, $2, $3, $4, $5, $6, 0, 0)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, 0)
      ON CONFLICT (id) DO UPDATE SET
        isi = excluded.isi,
        created_at = excluded.created_at,
        updated_at = excluded.updated_at,
-       deleted = 0,
+       deleted = excluded.deleted,
        dirty = 0`,
-    [note.id, note.user_id, note.tanggal, note.isi, note.created_at, note.updated_at]
+    [note.id, note.user_id, note.tanggal, note.isi, note.created_at, note.updated_at, note.deleted ? 1 : 0]
   );
 }
 

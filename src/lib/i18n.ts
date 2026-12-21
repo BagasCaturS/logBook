@@ -284,8 +284,22 @@ const dict: Record<string, { id: string; en: string }> = {
   "photo.bigFile": { id: "File besar dikompres otomatis.", en: "Large files are compressed automatically." },
   "photo.maxReached": { id: "Maksimal {n} foto per entri.", en: "Maximum {n} photos per entry." },
   "photo.uploadError": { id: "Gagal mengunggah foto: {error}", en: "Failed to upload photo: {error}" },
+  "photo.saveError": { id: "Gagal menyimpan foto: {error}", en: "Failed to save photo: {error}" },
   "photo.remove": { id: "Hapus", en: "Remove" },
   "photo.close": { id: "Tutup", en: "Close" },
+  "photo.storage": { id: "Penyimpanan foto", en: "Photo storage" },
+  "photo.local": { id: "Lokal", en: "Local" },
+  "photo.cloud": { id: "Cloud", en: "Cloud" },
+  "photo.both": { id: "Keduanya", en: "Both" },
+  "photo.localOnlyHint": {
+    id: "Hanya di perangkat ini, tidak disinkronkan.",
+    en: "This device only, not synced.",
+  },
+  "photo.bothHint": {
+    id: "Keduanya menyimpan dua salinan (lokal + cloud).",
+    en: "Both keeps two copies (local + cloud).",
+  },
+  "photo.convert": { id: "Ubah penyimpanan", en: "Change storage" },
 
   // login
   "login.title": { id: "Login", en: "Login" },
@@ -417,6 +431,169 @@ const dict: Record<string, { id: string; en: string }> = {
   "login.secureLogin": { id: "Login aman", en: "Secure login" },
   "login.localModeDesc": { id: "Data hanya tersimpan di perangkat ini", en: "Data stored only on this device" },
   "login.cloudModeDesc": { id: "Sinkronisasi lintas perangkat via Supabase", en: "Cross-device sync via Supabase" },
+
+  // recap
+  "recap.button": { id: "Rekap", en: "Recap" },
+  "recap.title": { id: "Rekap Kegiatan", en: "Activity Recap" },
+  "recap.subtitle": {
+    id: "Ringkasan jam, entri, dan kehadiran per bulan atau seluruh periode.",
+    en: "Summary of hours, entries, and attendance by month or the whole period.",
+  },
+  "recap.modeMonth": { id: "Per bulan", en: "By month" },
+  "recap.modeAll": { id: "Semua waktu", en: "All time" },
+  "recap.prevMonth": { id: "Bulan sebelumnya", en: "Previous month" },
+  "recap.nextMonth": { id: "Bulan berikutnya", en: "Next month" },
+  "recap.thisMonth": { id: "Bulan ini", en: "This month" },
+  "recap.periodLabel": { id: "Periode", en: "Period" },
+  "recap.noRange": { id: "Belum ada rentang", en: "No range yet" },
+  "recap.daysLogged": { id: "Hari tercatat / hari kerja", en: "Days logged / weekdays" },
+  "recap.missedTitle": { id: "{n} hari kerja tanpa entri", en: "{n} weekdays without an entry" },
+  "recap.missedNone": { id: "Semua hari kerja pada periode ini tercatat.", en: "Every weekday in this period is logged." },
+  "recap.weeksTitle": { id: "Per minggu", en: "By week" },
+  "recap.weeksEmpty": { id: "Belum ada entri pada periode ini.", en: "No entries in this period yet." },
+  "recap.weekLabel": { id: "Minggu {minggu}", en: "Week {minggu}" },
+  "recap.entriesCount": { id: "{n} entri", en: "{n} entries" },
+  "recap.categoriesTitle": { id: "Per kategori", en: "By category" },
+  "recap.categoriesEmpty": { id: "Belum ada jam per kategori.", en: "No hours by category yet." },
+  "recap.uncategorized": { id: "Tanpa kategori", en: "Uncategorized" },
+  "recap.includePhotos": { id: "Sertakan foto di PDF", en: "Include photos in the PDF" },
+  "recap.includePhotosHint": {
+    id: "Satu foto per grup, disusun per tanggal. Foto yang gagal dimuat dilewati.",
+    en: "One photo per group, grouped by date. Photos that fail to load are skipped.",
+  },
+  "recap.exportDone": { id: "PDF tersimpan.", en: "PDF saved." },
+  "recap.exportDonePhotos": {
+    id: "PDF tersimpan · {included} foto disertakan, {skipped} dilewati.",
+    en: "PDF saved · {included} photos included, {skipped} skipped.",
+  },
+
+  // export extras
+  "export.rangeMonthOption": { id: "Bulan {month}", en: "Month {month}" },
+  "export.includePhotos": { id: "Sertakan foto", en: "Include photos" },
+  "export.donePhotos": {
+    id: "PDF tersimpan · {included} foto disertakan, {skipped} dilewati.",
+    en: "PDF saved · {included} photos included, {skipped} skipped.",
+  },
+
+  // pdf report
+  "pdf.rangeMonth": { id: "Bulan {month}", en: "Month {month}" },
+  "pdf.coverSubtitle": { id: "Laporan magang", en: "Internship report" },
+  "pdf.name": { id: "Nama", en: "Name" },
+  "pdf.nim": { id: "NIM", en: "Student ID" },
+  "pdf.major": { id: "Jurusan", en: "Major" },
+  "pdf.institution": { id: "Institusi", en: "Institution" },
+  "pdf.supervisor": { id: "Pembimbing", en: "Supervisor" },
+  "pdf.place": { id: "Tempat", en: "Place" },
+  "pdf.period": { id: "Periode", en: "Period" },
+  "pdf.exportDate": { id: "Tanggal ekspor", en: "Export date" },
+  "pdf.totalEntries": { id: "Total entri", en: "Total entries" },
+  "pdf.summary": { id: "Ringkasan", en: "Summary" },
+  "pdf.totalHours": { id: "Total jam", en: "Total hours" },
+  "pdf.daysLogged": { id: "Hari tercatat", en: "Days logged" },
+  "pdf.weekTable": { id: "Rincian per minggu", en: "Weekly breakdown" },
+  "pdf.colEntries": { id: "Entri", en: "Entries" },
+  "pdf.categoryTable": { id: "Rincian per kategori", en: "Category breakdown" },
+  "pdf.uncategorized": { id: "Tanpa kategori", en: "Uncategorized" },
+  "pdf.missedTitle": { id: "Hari kerja tanpa entri", en: "Weekdays without an entry" },
+  "pdf.entriesTitle": { id: "Daftar Kegiatan", en: "Activity List" },
+  "pdf.photoAppendix": { id: "Lampiran Foto", en: "Photo Appendix" },
+  "pdf.noPhotos": { id: "Tidak ada foto yang dapat dimuat.", en: "No photos could be loaded." },
+  "pdf.supervisorSignature": { id: "Pembimbing", en: "Supervisor" },
+  "pdf.studentSignature": { id: "Mahasiswa", en: "Student" },
+
+  // report profile
+  "settings.sectionReport": { id: "Laporan", en: "Report" },
+  "settings.reportHint": {
+    id: "Profil ini hanya tersimpan di perangkat ini dan dipakai pada sampul serta tanda tangan PDF.",
+    en: "This profile is stored only on this device and is used on the PDF cover and signature.",
+  },
+  "settings.reportName": { id: "Nama lengkap", en: "Full name" },
+  "settings.reportNim": { id: "NIM", en: "Student ID" },
+  "settings.reportMajor": { id: "Jurusan / departemen", en: "Major / department" },
+  "settings.reportInstitution": { id: "Institusi", en: "Institution" },
+  "settings.reportSupervisor": { id: "Nama pembimbing", en: "Supervisor name" },
+  "settings.reportPlace": { id: "Kota tanda tangan", en: "Signature place" },
+
+  // templates
+  "settings.templatesTitle": { id: "Template aktivitas", en: "Activity templates" },
+  "settings.templatesHint": {
+    id: "Template mempercepat pengisian kegiatan. Tersimpan lokal per akun di perangkat ini.",
+    en: "Templates speed up filling in activities. Stored locally per account on this device.",
+  },
+  "settings.templatesEmpty": {
+    id: "Belum ada template. Simpan dari form entri dengan tombol \"Simpan sebagai template\".",
+    en: "No templates yet. Save one from the entry form with \"Save as template\".",
+  },
+  "settings.templateCount": { id: "{n} template", en: "{n} templates" },
+  "templates.quick": { id: "Template", en: "Templates" },
+  "templates.apply": { id: "Pakai template ini", en: "Apply this template" },
+  "templates.saveCurrent": { id: "Simpan sebagai template", en: "Save as template" },
+  "templates.saveTitle": { id: "Simpan template", en: "Save template" },
+  "templates.name": { id: "Nama template", en: "Template name" },
+  "templates.activity": { id: "Kegiatan", en: "Activity" },
+  "templates.edit": { id: "Edit", en: "Edit" },
+  "templates.delete": { id: "Hapus", en: "Delete" },
+  "templates.editTitle": { id: "Edit template", en: "Edit template" },
+  "templates.deleteConfirmTitle": { id: "Hapus template ini?", en: "Delete this template?" },
+  "templates.errName": { id: "Nama template tidak boleh kosong.", en: "Template name cannot be empty." },
+  "templates.errActivity": { id: "Kegiatan tidak boleh kosong.", en: "Activity cannot be empty." },
+  "templates.errSave": { id: "Template gagal disimpan.", en: "Template could not be saved." },
+  "templates.applyTitle": { id: "Ganti isi form dengan template?", en: "Replace the form with this template?" },
+  "templates.applyText": {
+    id: "Teks kegiatan dan kategori saat ini akan diganti.",
+    en: "The current activity text and categories will be replaced.",
+  },
+  "templates.replace": { id: "Ganti", en: "Replace" },
+
+  // drafts
+  "draft.title": { id: "Draft tersimpan", en: "Saved draft" },
+  "draft.hint": {
+    id: "Ada isian yang belum disimpan di perangkat ini.",
+    en: "There is unsaved input on this device.",
+  },
+  "draft.restore": { id: "Pulihkan", en: "Restore" },
+  "draft.discard": { id: "Buang", en: "Discard" },
+
+  // trash
+  "trash.title": { id: "Sampah", en: "Trash" },
+  "trash.subtitle": {
+    id: "Item dihapus disimpan 30 hari sebelum dibuang permanen.",
+    en: "Deleted items are kept for 30 days before permanent deletion.",
+  },
+  "trash.open": { id: "Buka Sampah", en: "Open Trash" },
+  "trash.settingsHint": {
+    id: "Pulihkan entri, kategori, dan catatan yang terhapus, atau kosongkan sampah.",
+    en: "Restore deleted entries, categories, and notes, or empty the trash.",
+  },
+  "trash.empty": { id: "Kosongkan sampah", en: "Empty trash" },
+  "trash.tabEntries": { id: "Entri", en: "Entries" },
+  "trash.tabCategories": { id: "Kategori", en: "Categories" },
+  "trash.tabNotes": { id: "Catatan", en: "Notes" },
+  "trash.entriesEmpty": { id: "Tidak ada entri di sampah.", en: "No entries in the trash." },
+  "trash.categoriesEmpty": { id: "Tidak ada kategori di sampah.", en: "No categories in the trash." },
+  "trash.notesEmpty": { id: "Tidak ada catatan di sampah.", en: "No notes in the trash." },
+  "trash.restore": { id: "Pulihkan", en: "Restore" },
+  "trash.deleteForever": { id: "Hapus permanen", en: "Delete permanently" },
+  "trash.daysLeft": { id: "Sisa {n} hari", en: "{n} days left" },
+  "trash.deleteTitle": { id: "Hapus permanen?", en: "Delete permanently?" },
+  "trash.emptyTitle": { id: "Kosongkan sampah?", en: "Empty the trash?" },
+  "trash.deleteEntryText": {
+    id: "Entri dan fotonya akan dihapus dan tidak bisa dipulihkan.",
+    en: "The entry and its photos will be deleted and cannot be recovered.",
+  },
+  "trash.deleteCategoryText": {
+    id: "Kategori akan dilepas dari semua entri lalu dihapus permanen.",
+    en: "The category will be detached from all entries, then permanently deleted.",
+  },
+  "trash.deleteNoteText": {
+    id: "Catatan harian akan dihapus dan tidak bisa dipulihkan.",
+    en: "The daily note will be deleted and cannot be recovered.",
+  },
+  "trash.emptyConfirmText": {
+    id: "Semua entri, kategori, dan catatan di sampah akan dibuang permanen.",
+    en: "Every entry, category, and note in the trash will be permanently deleted.",
+  },
+  "trash.error": { id: "Gagal memproses sampah: {error}", en: "Trash action failed: {error}" },
 };
 
 export function t(lang: Lang, key: string, vars?: Vars): string {
