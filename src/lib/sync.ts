@@ -10,14 +10,14 @@ import {
   getDirtySettingsRows,
   getEntry,
   getSettingsRow,
-  listDeletedEntriesSince,
+  listDeletedEntries,
   listEntries,
   listEntriesWithLocalPhotos,
   markCategoryClean,
   markClean,
   markNoteClean,
   markSettingsClean,
-  purgeTombstones,
+  purgeTrash,
   updateEntry,
   upsertCategoryLocal,
   upsertLocal,
@@ -29,7 +29,7 @@ import { noteIdFor } from "./notes";
 import { cleanupOrphanPhotos, deletePhotos, uploadLocalPhoto } from "./photos";
 import { isLocalPhoto, localPhotoId, localPhotoKind, photoKey } from "./photoPaths";
 import { applyRemoteSettings, saveSettings } from "./settings";
-import { PHOTO_DELETE_GRACE_MS, shouldDeletePhotos } from "./syncLogic";
+import { trashCutoffIso } from "./trash";
 import type {
   AppSettings,
   Category,
@@ -123,11 +123,6 @@ const entryAdapter: TableAdapter<LogbookEntry> = {
   fromRemote: (r, userId) => toLocal(r as unknown as RemoteEntry, userId),
   touchedAt: (e) => e.updated_at,
   idOf: (e) => e.id,
-  onRemoteDelete: async (e, client) => {
-    if (!shouldDeletePhotos(e.updated_at)) return;
-    const paths = (e.photo_paths ?? []).filter((p) => !isLocalPhoto(p));
-    if (paths.length > 0) await deletePhotos(client, paths);
-  },
 };
 
 const categoryAdapter: TableAdapter<Category> = {
@@ -309,23 +304,36 @@ export async function syncNow(
       saveSettings(applyRemoteSettings(nextSettings, settingsRow));
     }
 
-    // Bersihkan foto yatim di bucket: hapus file yang tidak dirujuk entri hidup.
-    // Kegagalan di sini tidak menggagalkan sinkronisasi.
+    // Bersihkan foto yatim di bucket: hapus file yang tidak dirujuk entri hidup
+    // atau entri di sampah (foto ditahan sampai purge 30 hari).
     try {
       const live = await listEntries(userId);
-      const recent = await listDeletedEntriesSince(
-        userId,
-        new Date(Date.now() - PHOTO_DELETE_GRACE_MS).toISOString()
-      );
-      const referenced = new Set(
-        [...live, ...recent].flatMap((e) => e.photo_paths ?? [])
-      );
+      const trashed = await listDeletedEntries(userId);
+      const referenced = new Set([...live, ...trashed].flatMap((e) => e.photo_paths ?? []));
       await cleanupOrphanPhotos(client, userId, referenced);
     } catch {
       // abaikan
     }
 
-    await purgeTombstones(userId, new Date(Date.now() - 30 * 86_400_000).toISOString());
+    // Purge tombstone > 30 hari; foto yang tidak dipakai lagi ikut dihapus.
+    try {
+      const cutoff = trashCutoffIso();
+      const photos = await purgeTrash(userId, cutoff);
+      const cloud = photos.filter((p) => !isLocalPhoto(p));
+      if (cloud.length > 0) await deletePhotos(client, cloud);
+      // Buang juga tombstone lama di cloud; kalau tidak, pull berikutnya
+      // memunculkannya kembali ke sampah lokal setelah purge.
+      for (const table of ["logbook_entries", "categories", "daily_notes"]) {
+        await client
+          .from(table)
+          .delete()
+          .eq("user_id", userId)
+          .eq("deleted", true)
+          .lt("updated_at", cutoff);
+      }
+    } catch {
+      // abaikan
+    }
 
     const status: SyncStatus = {
       state: "online",

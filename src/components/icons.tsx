@@ -245,3 +245,14 @@ export function IconArrowRight({ size = 16, className }: IconProps) {
     </svg>
   );
 }
+
+export function IconChart({ size = 16, className }: IconProps) {
+  return (
+    <svg {...base(size, className)}>
+      <line x1="4" y1="20" x2="20" y2="20" />
+      <rect x="5" y="11" width="3" height="6" rx="1" />
+      <rect x="11" y="6" width="3" height="11" rx="1" />
+      <rect x="17" y="9" width="3" height="8" rx="1" />
+    </svg>
+  );
+}

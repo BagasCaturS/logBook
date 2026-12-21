@@ -1,14 +1,29 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { Category, EntryInput, LogbookEntry } from "../lib/types";
+import type { ActivityTemplate, Category, EntryInput, LogbookEntry } from "../lib/types";
 import { computeMinggu, hoursElapsed, todayIso } from "../lib/dates";
 import { t, type Lang } from "../lib/i18n";
 import { MAX_PHOTOS, isBigFile, type PhotoOps } from "../lib/photos";
 import { groupPhotos, photoStorageOf, type PhotoStorage } from "../lib/photoPaths";
 import { errMessage } from "../lib/sync";
 import { plainTextFromHtml, sanitizeHtml } from "../lib/richtext";
+import {
+  clearDraft,
+  draftHasContent,
+  loadDraft,
+  restoreDraftCategories,
+  saveDraft,
+  type EntryDraft,
+} from "../lib/draft";
+import {
+  loadTemplates,
+  saveTemplate,
+  templateCategoryIds,
+  templateNameFromActivity,
+} from "../lib/templates";
 import RichEditor from "./RichEditor";
 
 interface Props {
+  userId: string;
   startDate: string;
   hourStart: string;
   hourLabel: string;
@@ -26,6 +41,7 @@ interface Props {
 }
 
 export default function EntryForm({
+  userId,
   startDate,
   hourStart,
   hourLabel,
@@ -55,7 +71,16 @@ export default function EntryForm({
   const [newFiles, setNewFiles] = useState<{ file: File; storage: PhotoStorage }[]>([]);
   const [conversions, setConversions] = useState<{ key: string; to: PhotoStorage }[]>([]);
   const [bigFileNote, setBigFileNote] = useState(false);
+  const [templates, setTemplates] = useState<ActivityTemplate[]>(() => loadTemplates(userId));
+  const [saveTplOpen, setSaveTplOpen] = useState(false);
+  const [saveTplName, setSaveTplName] = useState("");
+  const [saveTplError, setSaveTplError] = useState<string | null>(null);
+  const [pendingTemplate, setPendingTemplate] = useState<ActivityTemplate | null>(null);
+  const [draftBanner, setDraftBanner] = useState<EntryDraft | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  // Teks yang sudah tersimpan sebagai entri; jangan jadikan draft baru sampai
+  // pengguna mengubahnya lagi.
+  const savedTextRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (editing) {
@@ -67,6 +92,7 @@ export default function EntryForm({
       setKeptPaths(editing.photo_paths ?? []);
     } else {
       setKegiatan("");
+      savedTextRef.current = null;
       const d = initialDate ?? todayIso();
       setTanggal(d);
       const a = computeMinggu(d, startDate);
@@ -80,8 +106,44 @@ export default function EntryForm({
     setConversions([]);
     setNewFiles([]);
     setBigFileNote(false);
+    setSaveTplOpen(false);
+    setPendingTemplate(null);
     setError(null);
   }, [editing, initialDate, startDate, hourStart]);
+
+  useEffect(() => {
+    setTemplates(loadTemplates(userId));
+  }, [userId]);
+
+  // Draft hanya untuk entri baru; tampilkan banner bila ada sisa draft.
+  useEffect(() => {
+    if (editing) {
+      setDraftBanner(null);
+      return;
+    }
+    const draft = loadDraft(userId);
+    setDraftBanner(draft && draftHasContent(draft) ? draft : null);
+  }, [editing, userId]);
+
+  // Autosave (debounce) hanya untuk entri baru, tanpa foto. Draft dibiarkan
+  // saat batal (Cancel) agar bisa dipulihkan; hanya simpan berhasil yang
+  // menghapusnya.
+  useEffect(() => {
+    if (editing) return;
+    const timer = window.setTimeout(() => {
+      const text = plainTextFromHtml(kegiatan).trim();
+      if (!text) return;
+      if (savedTextRef.current !== null && text === savedTextRef.current) return;
+      saveDraft(userId, {
+        kegiatan,
+        tanggal,
+        minggu,
+        jam,
+        category_ids: selectedCategories,
+      });
+    }, 700);
+    return () => window.clearTimeout(timer);
+  }, [editing, userId, kegiatan, tanggal, minggu, jam, selectedCategories]);
 
   useEffect(() => {
     if (savedPhase === "show") {
@@ -110,6 +172,59 @@ export default function EntryForm({
     setSelectedCategories((prev) =>
       prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
     );
+  }
+
+  function applyTemplateNow(template: ActivityTemplate) {
+    setKegiatan(template.kegiatan);
+    setSelectedCategories(templateCategoryIds(template, categories));
+    setDraftBanner(null);
+    setPendingTemplate(null);
+  }
+
+  function chooseTemplate(template: ActivityTemplate) {
+    if (plainTextFromHtml(kegiatan).trim()) setPendingTemplate(template);
+    else applyTemplateNow(template);
+  }
+
+  function openSaveTemplate() {
+    if (!plainTextFromHtml(kegiatan).trim()) return;
+    setSaveTplName(templateNameFromActivity(kegiatan));
+    setSaveTplError(null);
+    setSaveTplOpen(true);
+  }
+
+  function confirmSaveTemplate() {
+    const name = saveTplName.trim();
+    if (!name) {
+      setSaveTplError(t(lang, "templates.errName"));
+      return;
+    }
+    const saved = saveTemplate(userId, {
+      name,
+      kegiatan,
+      category_ids: selectedCategories,
+    });
+    if (!saved) {
+      setSaveTplError(t(lang, "templates.errSave"));
+      return;
+    }
+    setTemplates(loadTemplates(userId));
+    setSaveTplOpen(false);
+  }
+
+  function restoreDraftIntoForm() {
+    if (!draftBanner) return;
+    setKegiatan(draftBanner.kegiatan);
+    if (draftBanner.tanggal) setTanggal(draftBanner.tanggal);
+    setMinggu(draftBanner.minggu);
+    setJam(draftBanner.jam);
+    setSelectedCategories(restoreDraftCategories(draftBanner, categories));
+    setDraftBanner(null);
+  }
+
+  function discardDraft() {
+    clearDraft(userId);
+    setDraftBanner(null);
   }
 
   function handlePickFiles(list: FileList | null) {
@@ -208,6 +323,11 @@ export default function EntryForm({
         editing?.id ?? null,
         { added: newFiles, conversions }
       );
+      if (!editing) {
+        clearDraft(userId);
+        savedTextRef.current = plainTextFromHtml(kegiatan).trim();
+        setDraftBanner(null);
+      }
       setSavedPhase("show");
     } catch (e) {
       setError(t(lang, "photo.saveError", { error: errMessage(e) }));
@@ -219,14 +339,59 @@ export default function EntryForm({
   return (
     <div className={`form${editing ? " editing" : ""}`}>
       <h3>{editing ? t(lang, "form.editTitle") : t(lang, "form.addTitle")}</h3>
+      {!editing && draftBanner && (
+        <div className="draft-banner" role="status">
+          <div className="draft-banner-text">
+            <strong>{t(lang, "draft.title")}</strong>
+            <span>{t(lang, "draft.hint")}</span>
+          </div>
+          <div className="row actions">
+            <button className="secondary" onClick={restoreDraftIntoForm}>
+              {t(lang, "draft.restore")}
+            </button>
+            <button className="danger-soft" onClick={discardDraft}>
+              {t(lang, "draft.discard")}
+            </button>
+          </div>
+        </div>
+      )}
+      {templates.length > 0 && (
+        <div className="tpl-chips">
+          <span className="cat-label">{t(lang, "templates.quick")}</span>
+          {templates.map((tpl) => (
+            <button
+              key={tpl.id}
+              type="button"
+              className="tpl-chip"
+              onClick={() => chooseTemplate(tpl)}
+              title={t(lang, "templates.apply")}
+            >
+              {tpl.name}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="form-field">
         <span>{t(lang, "form.kegiatan")}</span>
         <RichEditor
           value={kegiatan}
           placeholder={t(lang, "form.kegiatanPlaceholder")}
           lang={lang}
-          onChange={setKegiatan}
+          onChange={(html) => {
+            setKegiatan(html);
+            if (draftBanner) setDraftBanner(null);
+          }}
         />
+        <div className="row">
+          <button
+            type="button"
+            className="link"
+            disabled={!plainTextFromHtml(kegiatan).trim()}
+            onClick={openSaveTemplate}
+          >
+            {t(lang, "templates.saveCurrent")}
+          </button>
+        </div>
       </div>
       <div className="row">
         <label>
@@ -431,6 +596,56 @@ export default function EntryForm({
           {t(lang, "form.cancel")}
         </button>
       </div>
+      {pendingTemplate && (
+        <div className="overlay">
+          <div className="dialog">
+            <p>
+              <strong>{t(lang, "templates.applyTitle")}</strong>
+            </p>
+            <p className="dialog-sub">{t(lang, "templates.applyText")}</p>
+            <div className="row actions">
+              <button onClick={() => applyTemplateNow(pendingTemplate)}>
+                {t(lang, "templates.replace")}
+              </button>
+              <button className="secondary" onClick={() => setPendingTemplate(null)}>
+                {t(lang, "dialog.cancel")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {saveTplOpen && (
+        <div className="overlay">
+          <div className="dialog">
+            <p>
+              <strong>{t(lang, "templates.saveTitle")}</strong>
+            </p>
+            <label>
+              {t(lang, "templates.name")}
+              <input
+                type="text"
+                value={saveTplName}
+                onChange={(e) => setSaveTplName(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && confirmSaveTemplate()}
+                autoFocus
+              />
+            </label>
+            {saveTplError && (
+              <p className="error" role="alert">
+                {saveTplError}
+              </p>
+            )}
+            <div className="row actions">
+              <button onClick={confirmSaveTemplate}>{t(lang, "settings.save")}</button>
+              <button className="secondary" onClick={() => setSaveTplOpen(false)}>
+                {t(lang, "dialog.cancel")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {savedPhase && (
         <p
           className={`info saved-toast${savedPhase === "leave" ? " leaving" : ""}`}

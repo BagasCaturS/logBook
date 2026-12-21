@@ -1,15 +1,18 @@
 import { useEffect, useMemo, useState } from "react";
-import { formatDateTime, todayIso } from "../lib/dates";
+import { formatDateTime, formatMonthYear, todayIso } from "../lib/dates";
 import { THEMES } from "../lib/themes";
 import { LANGS, t, type Lang } from "../lib/i18n";
 import { DEFAULT_HOUR_LABEL } from "../lib/settings";
-import { IconRefresh, IconLogout } from "./icons";
-import type { Category, DailyNote, LogbookEntry } from "../lib/types";
+import { IconRefresh, IconLogout, IconPencil, IconTrash } from "./icons";
+import type { ActivityTemplate, Category, DailyNote, LogbookEntry, ReportProfile } from "../lib/types";
 import type { DownloadProgress, UpdateInfo } from "../lib/update";
 import { buildPdf, savePdf } from "../lib/exportPdf";
 import { buildBackupJson, pickBackupFile, saveBackupFile } from "../lib/backup";
-import { importAll } from "../lib/db";
+import { importAll, listDeletedCategories, listDeletedEntries, listDeletedNotes } from "../lib/db";
 import { errMessage } from "../lib/sync";
+import { deleteTemplate, loadTemplates, updateTemplate } from "../lib/templates";
+import { plainTextFromHtml } from "../lib/richtext";
+import RichEditor from "./RichEditor";
 
 interface Props {
   startDate: string;
@@ -46,6 +49,10 @@ interface Props {
   onBack: () => void;
   onSwitchMode: (toLocal: boolean) => void;
   onChangeLocalPassword: (current: string, newPass: string) => Promise<string | null>;
+  reportProfile: ReportProfile;
+  onSaveReport: (profile: ReportProfile) => void;
+  onOpenTrash: () => void;
+  resolvePhoto: (path: string) => string;
 }
 
 export default function SettingsView({
@@ -83,6 +90,10 @@ export default function SettingsView({
   onBack,
   onSwitchMode,
   onChangeLocalPassword,
+  reportProfile,
+  onSaveReport,
+  onOpenTrash,
+  resolvePhoto,
 }: Props) {
   const [draft, setDraft] = useState(startDate);
   const dirty = draft !== startDate;
@@ -91,6 +102,7 @@ export default function SettingsView({
   const hourDirty = hourDraft !== hourStart || labelDraft !== hourLabel;
   const [savedPhase, setSavedPhase] = useState<"show" | "leave" | null>(null);
   const [rangeSel, setRangeSel] = useState("all");
+  const [includePhotos, setIncludePhotos] = useState(false);
   const [task, setTask] = useState<"export" | "save" | "restore" | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [noteErr, setNoteErr] = useState<string | null>(null);
@@ -102,6 +114,84 @@ export default function SettingsView({
   const [cpError, setCpError] = useState<string | null>(null);
   const [cpBusy, setCpBusy] = useState(false);
 
+  const [rpDraft, setRpDraft] = useState<ReportProfile>(reportProfile);
+  const rpDirty = (Object.keys(rpDraft) as (keyof ReportProfile)[]).some(
+    (k) => rpDraft[k].trim() !== reportProfile[k]
+  );
+
+  const [templates, setTemplates] = useState<ActivityTemplate[]>(() => loadTemplates(userId));
+  const [tplEditing, setTplEditing] = useState<ActivityTemplate | null>(null);
+  const [tplName, setTplName] = useState("");
+  const [tplKegiatan, setTplKegiatan] = useState("");
+  const [tplCats, setTplCats] = useState<string[]>([]);
+  const [tplError, setTplError] = useState<string | null>(null);
+  const [tplDelete, setTplDelete] = useState<ActivityTemplate | null>(null);
+  const [trashCounts, setTrashCounts] = useState({ entries: 0, categories: 0, notes: 0 });
+
+  useEffect(() => {
+    setTemplates(loadTemplates(userId));
+  }, [userId]);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const [e, c, n] = await Promise.all([
+        listDeletedEntries(userId),
+        listDeletedCategories(userId),
+        listDeletedNotes(userId),
+      ]);
+      if (!cancelled) {
+        setTrashCounts({ entries: e.length, categories: c.length, notes: n.length });
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [userId]);
+
+  const templateCategoryName = useMemo(
+    () => new Map(categories.map((c) => [c.id, c])),
+    [categories]
+  );
+
+  function openTemplateEditor(template: ActivityTemplate) {
+    setTplEditing(template);
+    setTplName(template.name);
+    setTplKegiatan(template.kegiatan);
+    setTplCats(template.category_ids ?? []);
+    setTplError(null);
+  }
+
+  function saveTemplateEdit() {
+    if (!tplEditing) return;
+    if (!tplName.trim()) {
+      setTplError(t(lang, "templates.errName"));
+      return;
+    }
+    if (!plainTextFromHtml(tplKegiatan).trim()) {
+      setTplError(t(lang, "templates.errActivity"));
+      return;
+    }
+    const next = updateTemplate(userId, tplEditing.id, {
+      name: tplName,
+      kegiatan: tplKegiatan,
+      category_ids: tplCats,
+    });
+    if (!next) {
+      setTplError(t(lang, "templates.errSave"));
+      return;
+    }
+    setTemplates(loadTemplates(userId));
+    setTplEditing(null);
+  }
+
+  function confirmDeleteTemplate() {
+    if (!tplDelete) return;
+    deleteTemplate(userId, tplDelete.id);
+    setTemplates(loadTemplates(userId));
+    setTplDelete(null);
+  }
+
   const weeks = useMemo(() => {
     const s = new Set<number>();
     for (const e of entries) {
@@ -110,15 +200,27 @@ export default function SettingsView({
     return [...s].sort((a, b) => a - b);
   }, [entries]);
 
+  const months = useMemo(() => {
+    const s = new Set<string>();
+    for (const e of entries) {
+      if (e.tanggal) s.add(e.tanggal.slice(0, 7));
+    }
+    return [...s].sort((a, b) => b.localeCompare(a));
+  }, [entries]);
+
   const rangeOptions = useMemo(
     () => [
       { value: "all", label: t(lang, "export.rangeAll") },
+      ...months.map((m) => ({
+        value: `month-${m}`,
+        label: t(lang, "export.rangeMonthOption", { month: formatMonthYear(`${m}-01`, lang) }),
+      })),
       ...weeks.map((w) => ({
         value: `week-${w}`,
         label: t(lang, "export.rangeWeekOption", { minggu: w }),
       })),
     ],
-    [weeks, lang]
+    [weeks, months, lang]
   );
 
   useEffect(() => {
@@ -150,21 +252,40 @@ export default function SettingsView({
     setNote(null);
     setNoteErr(null);
     try {
-      const range =
-        rangeSel === "all"
-          ? { kind: "all" as const }
-          : { kind: "week" as const, minggu: Number(rangeSel.slice(5)) };
+      const range = rangeSel.startsWith("month-")
+        ? ({ kind: "month" as const, month: rangeSel.slice(6) } as const)
+        : rangeSel.startsWith("week-")
+          ? ({ kind: "week" as const, minggu: Number(rangeSel.slice(5)) } as const)
+          : ({ kind: "all" as const } as const);
       const sel =
-        range.kind === "week"
-          ? entries.filter((e) => e.minggu === range.minggu)
-          : entries;
+        range.kind === "month"
+          ? entries.filter((e) => e.tanggal.slice(0, 7) === range.month)
+          : range.kind === "week"
+            ? entries.filter((e) => e.minggu === range.minggu)
+            : entries;
       if (sel.length === 0) {
         setNoteErr(t(lang, "export.empty"));
         return;
       }
-      const data = buildPdf(sel, categories, lang, range, hourLabel);
-      const path = await savePdf(data, `logbook-${todayIso()}.pdf`);
-      if (path) setNote(t(lang, "export.done"));
+      const result = await buildPdf(sel, categories, lang, range, {
+        hourLabel,
+        profile: reportProfile,
+        startDate,
+        includePhotos,
+        resolvePhoto,
+        today: todayIso(),
+      });
+      const path = await savePdf(result.data, `logbook-${todayIso()}.pdf`);
+      if (path) {
+        setNote(
+          includePhotos
+            ? t(lang, "export.donePhotos", {
+                included: result.includedPhotos,
+                skipped: result.skippedPhotos,
+              })
+            : t(lang, "export.done")
+        );
+      }
     } catch (e) {
       setNoteErr(t(lang, "export.error", { error: errMessage(e) }));
     } finally {
@@ -401,6 +522,112 @@ export default function SettingsView({
         )}
       </section>
 
+      <section className="set-section" aria-labelledby="set-head-report">
+        <h4 className="set-section-title" id="set-head-report">
+          {t(lang, "settings.sectionReport")}
+        </h4>
+        <p className="hint">{t(lang, "settings.reportHint")}</p>
+        <div className="report-grid">
+          {(
+            [
+              ["name", "settings.reportName"],
+              ["nim", "settings.reportNim"],
+              ["major", "settings.reportMajor"],
+              ["institution", "settings.reportInstitution"],
+              ["supervisor", "settings.reportSupervisor"],
+              ["place", "settings.reportPlace"],
+            ] as [keyof ReportProfile, string][]
+          ).map(([key, labelKey]) => (
+            <label key={key}>
+              {t(lang, labelKey)}
+              <input
+                type="text"
+                value={rpDraft[key]}
+                onChange={(e) => setRpDraft((prev) => ({ ...prev, [key]: e.target.value }))}
+              />
+            </label>
+          ))}
+        </div>
+        <div className="row set-fieldset-actions">
+          <button
+            disabled={!rpDirty}
+            onClick={() => {
+              const trimmed: ReportProfile = {
+                name: rpDraft.name.trim(),
+                nim: rpDraft.nim.trim(),
+                major: rpDraft.major.trim(),
+                institution: rpDraft.institution.trim(),
+                supervisor: rpDraft.supervisor.trim(),
+                place: rpDraft.place.trim(),
+              };
+              onSaveReport(trimmed);
+              setRpDraft(trimmed);
+              setSavedPhase("show");
+            }}
+          >
+            {t(lang, "settings.save")}
+          </button>
+        </div>
+      </section>
+
+      <section className="set-section" aria-labelledby="set-head-templates">
+        <h4 className="set-section-title" id="set-head-templates">
+          {t(lang, "settings.templatesTitle")}
+          {templates.length > 0 && (
+            <span className="count-badge">
+              {t(lang, "settings.templateCount", { n: templates.length })}
+            </span>
+          )}
+        </h4>
+        <p className="hint">{t(lang, "settings.templatesHint")}</p>
+        {templates.length === 0 ? (
+          <p className="hint">{t(lang, "settings.templatesEmpty")}</p>
+        ) : (
+          <div className="tpl-manage">
+            {templates.map((tpl) => (
+              <div className="tpl-manage-item" key={tpl.id}>
+                <div className="tpl-manage-main">
+                  <strong>{tpl.name}</strong>
+                  <p className="tpl-preview">
+                    {plainTextFromHtml(tpl.kegiatan).slice(0, 140)}
+                  </p>
+                  <div className="tpl-manage-cats">
+                    {(tpl.category_ids ?? []).map((id) => {
+                      const cat = templateCategoryName.get(id);
+                      if (!cat) return null;
+                      return (
+                        <span className="cat-manage-chip" key={id}>
+                          <span className="cat-dot" style={{ background: cat.color }} />
+                          {cat.name}
+                        </span>
+                      );
+                    })}
+                  </div>
+                </div>
+                <div className="row actions">
+                  <button
+                    className="secondary"
+                    onClick={() => openTemplateEditor(tpl)}
+                    title={t(lang, "templates.edit")}
+                  >
+                    <IconPencil size={14} />
+                    {t(lang, "templates.edit")}
+                  </button>
+                  <button
+                    className="danger-soft"
+                    onClick={() => setTplDelete(tpl)}
+                    title={t(lang, "templates.delete")}
+                  >
+                    <IconTrash size={14} />
+                    {t(lang, "templates.delete")}
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
       <section className="set-section" aria-labelledby="set-head-data">
         <h4 className="set-section-title" id="set-head-data">
           {t(lang, "settings.sectionData")}
@@ -418,6 +645,14 @@ export default function SettingsView({
                   </option>
                 ))}
               </select>
+            </label>
+            <label className="inline-check">
+              <input
+                type="checkbox"
+                checked={includePhotos}
+                onChange={(e) => setIncludePhotos(e.target.checked)}
+              />
+              {t(lang, "export.includePhotos")}
             </label>
           </div>
           <button disabled={task !== null} onClick={() => void handleExport()}>
@@ -439,6 +674,21 @@ export default function SettingsView({
             </button>
             <button disabled={task !== null} onClick={() => setConfirmRestore(true)}>
               {t(lang, "backup.restore")}
+            </button>
+          </div>
+        </div>
+        <div className="set-data-row">
+          <div className="set-data-main">
+            <p className="set-fieldset-title">{t(lang, "trash.title")}</p>
+            <p className="hint">{t(lang, "trash.settingsHint")}</p>
+          </div>
+          <div className="row actions">
+            <button className="secondary" onClick={onOpenTrash}>
+              <IconTrash size={15} />
+              {t(lang, "trash.open")}
+              {trashCounts.entries + trashCounts.categories + trashCounts.notes > 0
+                ? ` (${trashCounts.entries + trashCounts.categories + trashCounts.notes})`
+                : ""}
             </button>
           </div>
         </div>
@@ -668,6 +918,83 @@ export default function SettingsView({
           )}
         </div>
       </section>
+
+      {tplEditing && (
+        <div className="overlay">
+          <div className="dialog tpl-dialog">
+            <h4>{t(lang, "templates.editTitle")}</h4>
+            <label>
+              {t(lang, "templates.name")}
+              <input
+                type="text"
+                value={tplName}
+                onChange={(e) => setTplName(e.target.value)}
+                autoFocus
+              />
+            </label>
+            <div className="form-field">
+              <span>{t(lang, "templates.activity")}</span>
+              <RichEditor
+                value={tplKegiatan}
+                placeholder={t(lang, "form.kegiatanPlaceholder")}
+                lang={lang}
+                onChange={setTplKegiatan}
+              />
+            </div>
+            <div className="cat-picker">
+              <span className="cat-label">{t(lang, "form.kategori")}</span>
+              <div className="cat-chips">
+                {categories.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    className={`cat-chip${tplCats.includes(c.id) ? " active" : ""}`}
+                    style={tplCats.includes(c.id) ? { background: c.color } : undefined}
+                    aria-pressed={tplCats.includes(c.id)}
+                    onClick={() =>
+                      setTplCats((prev) =>
+                        prev.includes(c.id) ? prev.filter((x) => x !== c.id) : [...prev, c.id]
+                      )
+                    }
+                  >
+                    {c.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {tplError && (
+              <p className="error" role="alert">
+                {tplError}
+              </p>
+            )}
+            <div className="row actions">
+              <button onClick={saveTemplateEdit}>{t(lang, "settings.save")}</button>
+              <button className="secondary" onClick={() => setTplEditing(null)}>
+                {t(lang, "dialog.cancel")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {tplDelete && (
+        <div className="overlay">
+          <div className="dialog">
+            <p>
+              <strong>{t(lang, "templates.deleteConfirmTitle")}</strong>
+            </p>
+            <p className="dialog-sub">{tplDelete.name}</p>
+            <div className="row actions">
+              <button className="danger-btn" onClick={confirmDeleteTemplate}>
+                {t(lang, "templates.delete")}
+              </button>
+              <button className="secondary" onClick={() => setTplDelete(null)}>
+                {t(lang, "dialog.cancel")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <p className="set-footer">
         {t(lang, "settings.madeBy")} {t(lang, "settings.aboutLine", { version: appVersion || "-" })}

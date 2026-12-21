@@ -1,4 +1,4 @@
-import type { AppSettings } from "./types";
+import type { AppSettings, ReportProfile } from "./types";
 import { DEFAULT_THEME, isValidTheme } from "./themes";
 import { isValidLang, type Lang } from "./i18n";
 
@@ -26,7 +26,28 @@ export const DEFAULT_SETTINGS: AppSettings = {
   localUserId: undefined,
   localPasswordHash: undefined,
   localRemember: false,
+  reportName: "",
+  reportNim: "",
+  reportMajor: "",
+  reportInstitution: "",
+  reportSupervisor: "",
+  reportPlace: "",
 };
+
+function textField(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+export function getReportProfile(s: AppSettings): ReportProfile {
+  return {
+    name: s.reportName,
+    nim: s.reportNim,
+    major: s.reportMajor,
+    institution: s.reportInstitution,
+    supervisor: s.reportSupervisor,
+    place: s.reportPlace,
+  };
+}
 
 export function normalizeUrl(url: string): string {
   const u = url.trim();
@@ -68,6 +89,12 @@ export function normalizeSettings(stored: Partial<AppSettings>): AppSettings {
     localUserId: stored.localUserId ?? undefined,
     localPasswordHash: stored.localPasswordHash ?? undefined,
     localRemember: stored.localRemember === true,
+    reportName: textField(stored.reportName),
+    reportNim: textField(stored.reportNim),
+    reportMajor: textField(stored.reportMajor),
+    reportInstitution: textField(stored.reportInstitution),
+    reportSupervisor: textField(stored.reportSupervisor),
+    reportPlace: textField(stored.reportPlace),
   };
   return base as AppSettings;
 }

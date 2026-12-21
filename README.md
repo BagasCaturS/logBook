@@ -9,11 +9,15 @@ Aplikasi logbook harian (tugas praktik / kegiatan harian) berbasis **Tauri + Rea
 - **Entri harian** — kegiatan, minggu, hari ke-, jam mulai, kategori, dan foto (dikompresi otomatis saat upload).
 - **Kategori** — atur warna dan nama kategori; filter entri per kategori.
 - **Catatan harian** — satu catatan per tanggal, privat per akun (tidak ikut ekspor PDF).
+- **Rekap** — jam per minggu dan per kategori, hari tercatat vs hari kerja, dan daftar hari kerja tanpa entri; filter per bulan atau semua waktu.
 - **Kalender** — ringkasan bulanan dengan penanda hari yang punya catatan.
 - **Sinkronisasi lintas perangkat** — pengaturan (tanggal mulai, jam mulai, label jam, tema, bahasa), entri, kategori, dan catatan; konflik diselesaikan last-write-wins. Soft delete menyebar dua arah.
 - **Undo hapus entri** — toast 10 detik untuk membatalkan penghapusan.
+- **Sampah 30 hari** — entri, kategori, dan catatan yang dihapus bisa dipulihkan atau dibuang permanen; foto ditahan sampai purge.
+- **Template aktivitas** — simpan kegiatan + kategori sebagai template lokal dan pakai ulang dari form entri.
+- **Draft otomatis** — isian entri baru disimpan sementara per perangkat dan bisa dipulihkan setelah aplikasi ditutup.
 - **Backup & restore** — ekspor JSON seluruh data lokal, impor kembali.
-- **Ekspor PDF** — rekap per periode dengan header (nama, jurusan, instansi).
+- **Ekspor PDF** — laporan lengkap: sampul profil (nama, NIM, jurusan, instansi, pembimbing), ringkasan per minggu/kategori, tabel kegiatan, lampiran foto opsional, dan tanda tangan. Bisa semua entri, per bulan, atau per minggu magang.
 - **Gelap/terang otomatis** dan 4 tema warna; UI dalam bahasa Indonesia dan Inggris.
 - **Mode Lokal Saja (Offline)** — jalankan penuh tanpa Supabase:
   - Autentikasi password lokal (PBKDF2-SHA256, 100k iterasi via Web Crypto)
@@ -93,11 +97,15 @@ A daily logbook app (internship / daily activities) built with **Tauri + React +
 - **Daily entries** — activity, week, day number, start hour, categories, and photos (auto-compressed on upload).
 - **Categories** — custom names and colors; filter entries by category.
 - **Daily notes** — one private note per date, scoped to your account (not included in PDF export).
+- **Recap** — hours per week and per category, days logged vs weekdays, and a list of weekdays without entries; filter by month or all time.
 - **Calendar** — monthly overview with markers on days that have notes.
 - **Cross-device sync** — settings (start date, start hour, hour label, theme, language), entries, categories, and notes; conflicts resolved last-write-wins. Soft deletes propagate both ways.
 - **Undo entry deletion** — 10-second toast to cancel a deletion.
+- **30-day trash** — deleted entries, categories, and notes can be restored or permanently removed; photos are retained until purge.
+- **Activity templates** — save an activity and its categories as a local template and reuse it from the entry form.
+- **Draft autosave** — new entry input is saved per device and can be restored after closing the app.
 - **Backup & restore** — export all local data as JSON, import it back.
-- **PDF export** — period recap with header (name, major, institution).
+- **PDF export** — a full report: profile cover (name, student ID, major, institution, supervisor), weekly/category summary, activity table, optional photo appendix, and signatures. Choose all entries, a month, or an internship week.
 - **Auto light/dark mode** and 4 color themes; UI in Indonesian and English.
 - **Local-Only Mode (Offline)** — run fully without Supabase:
   - Local password auth (PBKDF2-SHA256, 100k iterations via Web Crypto)

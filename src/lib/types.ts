@@ -72,6 +72,16 @@ export interface RemoteAppSettings {
   deleted: boolean;
 }
 
+/** Profil pelaporan — disimpan lokal per perangkat, tidak disinkronkan. */
+export interface ReportProfile {
+  name: string;
+  nim: string;
+  major: string;
+  institution: string;
+  supervisor: string;
+  place: string;
+}
+
 export interface AppSettings {
   supabaseUrl: string;
   supabaseAnonKey: string;
@@ -87,6 +97,22 @@ export interface AppSettings {
   localUserId?: string;              // UUID dari Supabase (reuse saat switch)
   localPasswordHash?: string;        // hash password local (salt:hash hex)
   localRemember?: boolean;           // auto-login mode lokal (opt-in)
+  // Profil laporan (khusus perangkat, tidak ikut app_settings cloud)
+  reportName: string;
+  reportNim: string;
+  reportMajor: string;
+  reportInstitution: string;
+  reportSupervisor: string;
+  reportPlace: string;
+}
+
+/** Template kegiatan lokal (per akun, per perangkat). */
+export interface ActivityTemplate {
+  id: string;
+  name: string;
+  kegiatan: string; // sanitized HTML
+  category_ids: string[];
+  created_at: string; // ISO UTC
 }
 
 export type SyncState = "online" | "offline" | "syncing" | "error";

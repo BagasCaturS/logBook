@@ -4,10 +4,12 @@ import EntryForm from "./components/EntryForm";
 import EntryList from "./components/EntryList";
 import Login from "./components/Login";
 import SettingsView from "./components/SettingsView";
+import RecapView from "./components/RecapView";
+import TrashView from "./components/TrashView";
 import Setup from "./components/Setup";
 import CalendarView from "./components/CalendarView";
 import UndoToast from "./components/UndoToast";
-import { IconBook, IconGear, IconRefresh } from "./components/icons";
+import { IconBook, IconChart, IconGear, IconRefresh } from "./components/icons";
 import {
   addCategory,
   addEntry,
@@ -17,7 +19,7 @@ import {
   listDailyNotes,
   listEntries,
   markSettingsChanged,
-  purgeTombstones,
+  purgeTrash,
   restoreEntry,
   saveDailyNote,
   updateEntry,
@@ -40,8 +42,9 @@ import {
   type PhotoOps,
 } from "./lib/photos";
 import { groupPhotos, type PhotoStorage } from "./lib/photoPaths";
-import { loadSettings, normalizeUrl, saveSettings } from "./lib/settings";
+import { getReportProfile, loadSettings, normalizeUrl, saveSettings } from "./lib/settings";
 import { syncNow } from "./lib/sync";
+import { trashCutoffIso } from "./lib/trash";
 import { DEFAULT_THEME } from "./lib/themes";
 import { checkForUpdate, downloadAndInstall } from "./lib/update";
 import type { AppSettings, Category, DailyNote, EntryInput, LogbookEntry, SyncStatus } from "./lib/types";
@@ -71,7 +74,7 @@ export default function App() {
     state: "offline",
     lastSyncAt: initialSettings.lastSyncAt,
   });
-  const [view, setView] = useState<"main" | "settings">("main");
+  const [view, setView] = useState<"main" | "settings" | "recap" | "trash">("main");
   const [editing, setEditing] = useState<LogbookEntry | null>(null);
   const [formDate, setFormDate] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<LogbookEntry | null>(null);
@@ -202,12 +205,9 @@ export default function App() {
     void refreshNotes(session.userId);
     const s = settingsRef.current;
     if (s.mode === "local") {
-      // mode lokal tidak punya push: tombstone (termasuk foto Base64) boleh dibuang
-      void purgeTombstones(
-        session.userId,
-        new Date(Date.now() - 60_000).toISOString(),
-        true
-      );
+      // mode lokal tidak punya push: tombstone (termasuk foto Base64) boleh
+      // dibuang setelah retensi sampah 30 hari.
+      void purgeTrash(session.userId, trashCutoffIso(), true);
     }
     if (s.mode === "supabase") {
       void runSync();
@@ -459,18 +459,13 @@ export default function App() {
     await refreshEntries(session.userId);
     setLeavingId(null);
     queueSync();
-    // Masa undo 10 detik: foto storage dihapus setelah lewat agar bisa dibatalkan.
-    const paths = entry.photo_paths ?? [];
+    // Masa undo 10 detik. Foto tidak dihapus di sini: entri masuk sampah dan
+    // fotonya ikut dibersihkan hanya saat purge 30 hari / hapus permanen.
     if (undoTimer.current) window.clearTimeout(undoTimer.current);
     setUndoEntry(entry);
     undoTimer.current = window.setTimeout(() => {
       undoTimer.current = null;
       setUndoEntry(null);
-      const s = settingsRef.current;
-      const client = s.mode === "supabase" ? getClient(s) : null;
-      if (client && paths.length > 0) {
-        void deletePhotos(client, paths.filter((p) => !isLocalPhoto(p)));
-      }
     }, 10_000);
   }
 
@@ -483,6 +478,67 @@ export default function App() {
     await restoreEntry(entry.id, session.userId);
     await refreshEntries(session.userId);
     queueSync();
+  }
+
+  /** Dipanggil TrashView setelah restore/hapus permanen. */
+  async function handleTrashChanged() {
+    if (!session) return;
+    await Promise.all([
+      refreshEntries(session.userId),
+      refreshCategories(session.userId),
+      refreshNotes(session.userId),
+    ]);
+    queueSync();
+  }
+
+  /** Hapus file cloud milik entri yang baru dihapus permanen/dipurge. */
+  async function handleDeleteTrashPhotos(paths: string[]) {
+    const cloud = paths.filter((p) => !isLocalPhoto(p));
+    if (cloud.length === 0) return;
+    const s = settingsRef.current;
+    const client = s.mode === "supabase" ? getClient(s) : null;
+    if (!client) return;
+    try {
+      await deletePhotos(client, cloud);
+    } catch {
+      // file yatim akan dibersihkan sync berikutnya
+    }
+  }
+
+  /**
+   * Hapus baris remote untuk item sampah yang dihapus permanen. Tanpa ini,
+   * pull penuh kategori (dan pull setelah watermark mundur) bisa memunculkan
+   * kembali baris yang sudah dibuang. Gagal di sini = batal hapus permanen
+   * (item tetap di sampah) agar lokal dan cloud tidak berbeda.
+   */
+  async function handlePermanentTrash(
+    targets: { kind: "entry" | "category" | "note"; id: string }[]
+  ) {
+    const s = settingsRef.current;
+    const client = s.mode === "supabase" ? getClient(s) : null;
+    if (!client || !session || targets.length === 0) return;
+    const tables: Record<string, string[]> = {
+      entry: [],
+      category: [],
+      note: [],
+    };
+    for (const target of targets) tables[target.kind].push(target.id);
+    const names: Record<string, string> = {
+      entry: "logbook_entries",
+      category: "categories",
+      note: "daily_notes",
+    };
+    for (const [kind, ids] of Object.entries(tables)) {
+      for (let i = 0; i < ids.length; i += 40) {
+        const chunk = ids.slice(i, i + 40);
+        const { error } = await client
+          .from(names[kind])
+          .delete()
+          .eq("user_id", session.userId)
+          .in("id", chunk);
+        if (error) throw error;
+      }
+    }
   }
 
   async function handleConfirmDeleteCategory() {
@@ -617,6 +673,15 @@ export default function App() {
           <button
             className="secondary"
             onClick={() => {
+              setView("recap");
+            }}
+          >
+            <IconChart size={15} />
+            {t(lang, "recap.button")}
+          </button>
+          <button
+            className="secondary"
+            onClick={() => {
               setView("settings");
             }}
           >
@@ -687,6 +752,45 @@ export default function App() {
           onBack={() => setView("main")}
           onSwitchMode={handleSwitchMode}
           onChangeLocalPassword={handleChangeLocalPassword}
+          reportProfile={getReportProfile(settings)}
+          onSaveReport={(profile) => {
+            const next = {
+              ...settingsRef.current,
+              reportName: profile.name,
+              reportNim: profile.nim,
+              reportMajor: profile.major,
+              reportInstitution: profile.institution,
+              reportSupervisor: profile.supervisor,
+              reportPlace: profile.place,
+            };
+            saveSettings(next);
+            setSettings(next);
+          }}
+          onOpenTrash={() => setView("trash")}
+          resolvePhoto={resolvePhoto}
+        />
+      ) : view === "recap" ? (
+        <RecapView
+          entries={entries}
+          categories={categories}
+          lang={lang}
+          hourLabel={settings.hourLabel}
+          startDate={settings.startDate}
+          profile={getReportProfile(settings)}
+          resolvePhoto={resolvePhoto}
+          onBack={() => setView("main")}
+        />
+      ) : view === "trash" ? (
+        <TrashView
+          userId={session.userId}
+          categories={categories}
+          lang={lang}
+          hourLabel={settings.hourLabel}
+          resolvePhoto={resolvePhoto}
+          onChanged={() => void handleTrashChanged()}
+          onDeletePhotos={(paths) => void handleDeleteTrashPhotos(paths)}
+          onPermanent={handlePermanentTrash}
+          onBack={() => setView("settings")}
         />
       ) : (
         <main>
@@ -710,6 +814,7 @@ export default function App() {
             </div>
           )}
           <EntryForm
+            userId={session.userId}
             startDate={settings.startDate}
             hourStart={settings.hourStart}
             hourLabel={settings.hourLabel}
