@@ -3,7 +3,7 @@
 Semua perubahan penting pada Online Logbook dicatat di sini.
 Format mengikuti pola `[Versi] - Tanggal`; setiap entri mencatat tambahan (Added), perbaikan (Fixed), dan catatan migrasi (Migration).
 
-## [Unreleased]
+## [0.13.0] - 2026-12-21
 
 ### Added
 - **Rekap kegiatan** — halaman baru dengan navigasi bulan (sebelumnya/berikutnya/bulan ini) dan mode Semua waktu: jam per minggu, jam per kategori (termasuk bucket Tanpa kategori), hari tercatat vs hari kerja, serta daftar hari kerja tanpa entri.
